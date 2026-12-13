@@ -248,7 +248,7 @@ func VerifyConsistency(start, end, n int64, proof []tlog.Hash, nodeHash, rootHas
 		return false
 	}
 	if start == end {
-		return len(proof) == 0 && nodeHash == MTH(nil)
+		return len(proof) == 0 && nodeHash == MTH(nil) && (n != 0 || rootHash == MTH(nil))
 	}
 
 	// fn, sn, tn track the subtree's first leaf, its last leaf, and the tree's

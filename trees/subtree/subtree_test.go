@@ -637,3 +637,22 @@ func TestFindSubtrees(t *testing.T) {
 		})
 	}
 }
+
+func TestVerifyConsistencyEmptyTreeRejectsWrongRoot(t *testing.T) {
+	empty := MTH(nil)
+	var bogusRoot tlog.Hash
+	for i := range bogusRoot {
+		bogusRoot[i] = 0xde
+	}
+
+	if !VerifyConsistency(0, 0, 0, nil, empty, empty) {
+		t.Fatalf("VerifyConsistency rejected valid empty tree (n=0)")
+	}
+	if VerifyConsistency(0, 0, 0, nil, empty, bogusRoot) {
+		t.Fatalf("VerifyConsistency accepted forged root %x for empty tree (n=0)", bogusRoot)
+	}
+	// Non-empty tree n=1 containing empty subtree [0, 0) cannot constrain rootHash.
+	if !VerifyConsistency(0, 0, 1, nil, empty, bogusRoot) {
+		t.Fatalf("VerifyConsistency rejected empty subtree in non-empty tree (n=1)")
+	}
+}
