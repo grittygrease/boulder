@@ -477,3 +477,50 @@ func TestBundleReaderMalformed(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalMTCLEEnforcesMaxSizeAndEmptyNullEntryExtensions(t *testing.T) {
+	// Canonical 4-byte null_entry (empty extensions, type=0, empty body) succeeds.
+	if _, err := unmarshalMTCLE([]byte{0x00, 0x00, 0x00, 0x00}); err != nil {
+		t.Fatalf("canonical null_entry rejected: %v", err)
+	}
+
+	// null_entry carrying a 4 KB extension must be rejected.
+	var extNull []byte
+	extPayload := bytes.Repeat([]byte{0x41}, 4096)
+	extLen := 4 + len(extPayload) // u16 type + u16 len + payload
+	extNull = append(extNull, byte(extLen>>8), byte(extLen))
+	extNull = append(extNull, 0xF0, 0x01, byte(len(extPayload)>>8), byte(len(extPayload)))
+	extNull = append(extNull, extPayload...)
+	extNull = append(extNull, 0x00, 0x00) // type = null_entry
+	if _, err := unmarshalMTCLE(extNull); err == nil {
+		t.Fatalf("null_entry with 4 KB extensions was accepted")
+	}
+
+	// Oversized tbs_cert_entry (66,000 bytes > 65,535-byte Section 5.2.1 cap) must be rejected.
+	oversized := make([]byte, 66000)
+	oversized[3] = typeTBSCertEntry
+	if _, err := unmarshalMTCLE(oversized); err == nil {
+		t.Fatalf("66,000-byte MTCLogEntry (>65535) was accepted by unmarshalMTCLE")
+	}
+
+	bigStruct := &MTCLogEntry{
+		typ:   typeTBSCertEntry,
+		value: make([]byte, 65532), // +4 header bytes = 65536 > 65535
+	}
+	if _, err := bigStruct.Marshal(); err == nil {
+		t.Fatalf("65,536-byte MTCLogEntry (>65535) was accepted by Marshal")
+	}
+
+	// Exactly 65,535 bytes (4 header + 65531 value) is permitted.
+	atLimit := &MTCLogEntry{
+		typ:   typeTBSCertEntry,
+		value: make([]byte, 65531),
+	}
+	encoded, err := atLimit.Marshal()
+	if err != nil {
+		t.Fatalf("65,535-byte MTCLogEntry rejected by Marshal: %v", err)
+	}
+	if _, err := unmarshalMTCLE(encoded); err != nil {
+		t.Fatalf("65,535-byte MTCLogEntry rejected by unmarshalMTCLE: %v", err)
+	}
+}

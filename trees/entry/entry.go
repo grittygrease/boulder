@@ -95,13 +95,24 @@ func (mtcle *MTCLogEntry) Marshal() ([]byte, error) {
 	default:
 		return nil, fmt.Errorf("unknown MTCLogEntryType %d", mtcle.typ)
 	}
-	return builder.Bytes()
+	out, err := builder.Bytes()
+	if err != nil {
+		return nil, err
+	}
+	if len(out) > 65535 {
+		return nil, fmt.Errorf("MTCLogEntry size %d exceeds 65535 bytes", len(out))
+	}
+	return out, nil
 }
 
 // unmarshalMTCLE parses a MTCLogEntry and returns it.
 //
-// Rejects unknown MTCLogEntryType.
+// Rejects entries exceeding 65535 bytes (Section 5.2.1), unknown
+// MTCLogEntryType values, and null_entry with non-empty extensions or value.
 func unmarshalMTCLE(input []byte) (*MTCLogEntry, error) {
+	if len(input) > 65535 {
+		return nil, fmt.Errorf("MTCLogEntry size %d exceeds 65535 bytes", len(input))
+	}
 	val := cryptobyte.String(input)
 
 	var extensions cryptobyte.String
@@ -117,6 +128,9 @@ func unmarshalMTCLE(input []byte) (*MTCLogEntry, error) {
 	switch typ {
 	case typeTBSCertEntry:
 	case typeNullEntry:
+		if len(extensions) > 0 {
+			return nil, fmt.Errorf("null_entry with non-empty extensions")
+		}
 		if len(val) > 0 {
 			return nil, fmt.Errorf("null_entry with non-empty value")
 		}
