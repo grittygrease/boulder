@@ -13,6 +13,8 @@ import (
 	"golang.org/x/crypto/cryptobyte"
 	"golang.org/x/crypto/cryptobyte/asn1"
 	"golang.org/x/mod/sumdb/tlog"
+
+	"github.com/letsencrypt/boulder/core/reloid"
 )
 
 var idAlgMTCProof = encoding_asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 6, 67}
@@ -119,6 +121,21 @@ func UnmarshalMTCProof(in []byte) (*MTCProof, error) {
 	if !input.ReadUint16LengthPrefixed(&extensions) {
 		return nil, fmt.Errorf("malformed MTCLogEntry extensions")
 	}
+	// Validate MTCLogEntryExtension framing, uniqueness, and ascending order
+	// per Section 5.2.1 / Section 6.2.
+	extScan := extensions
+	lastExtType := -1
+	for !extScan.Empty() {
+		var extType uint16
+		var extData cryptobyte.String
+		if !extScan.ReadUint16(&extType) || !extScan.ReadUint16LengthPrefixed(&extData) {
+			return nil, fmt.Errorf("malformed MTCLogEntryExtension")
+		}
+		if int(extType) <= lastExtType {
+			return nil, fmt.Errorf("MTCLogEntry extensions not strictly ascending or duplicate type 0x%04x", extType)
+		}
+		lastExtType = int(extType)
+	}
 
 	var start, end uint64
 	if !input.ReadUint48(&start) {
@@ -161,8 +178,11 @@ func UnmarshalMTCProof(in []byte) (*MTCProof, error) {
 			return nil, fmt.Errorf("malformed trustAnchorID")
 		}
 
-		if len(cosignerID) == 0 {
-			return nil, fmt.Errorf("empty cosigner ID")
+		if len(cosignerID) == 0 || len(cosignerID) > 32 {
+			return nil, fmt.Errorf("invalid cosigner ID length %d", len(cosignerID))
+		}
+		if _, err := reloid.FromBytes(cosignerID); err != nil {
+			return nil, fmt.Errorf("invalid cosigner ID RELATIVE-OID: %w", err)
 		}
 
 		// Each element of the signatures field MUST have a unique cosigner_id.

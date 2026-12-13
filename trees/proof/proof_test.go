@@ -81,7 +81,7 @@ func TestMTCProofMarshal(t *testing.T) {
 			hash2,
 		},
 		Signatures: []*Cosignature{
-			{CosignerID: []byte{0xAA}, Signature: []byte{0xBB, 0xCC}},
+			{CosignerID: []byte{0x2A}, Signature: []byte{0xBB, 0xCC}},
 			{CosignerID: []byte{0x01, 0x02}, Signature: nil},
 		},
 	}
@@ -94,7 +94,7 @@ func TestMTCProofMarshal(t *testing.T) {
 		hex.EncodeToString(hash1[:]),
 		hex.EncodeToString(hash2[:]),
 		"00000b",       // signatures length
-		"01aa0002bbcc", // signature 1
+		"012a0002bbcc", // signature 1
 		"0201020000",   // signature 2
 	}, ""))
 	if err != nil {
@@ -111,14 +111,14 @@ func TestMTCProofMarshal(t *testing.T) {
 }
 
 func TestMTCProofSignatureOrdering(t *testing.T) {
-	a := &Cosignature{CosignerID: []byte{0xAA}, Signature: []byte{1}}
+	a := &Cosignature{CosignerID: []byte{0x2A}, Signature: []byte{1}}
 	b := &Cosignature{CosignerID: []byte{0x01, 0x02}, Signature: []byte{2}}
 	c := &Cosignature{CosignerID: []byte{0x01, 0x03}, Signature: []byte{3}}
 
 	expected, err := hex.DecodeString(
 		"0000" + "000000000000" + "000000000000" + "0000" +
 			"000011" + // combined byte length of the encoded signatures
-			"01aa000101" + // a: 1-byte ID sorts before all 2-byte IDs
+			"012a000101" + // a: 1-byte ID sorts before all 2-byte IDs
 			"020102000102" + // b: same length as c, lexicographically first
 			"020103000103") // c
 	if err != nil {
@@ -230,10 +230,10 @@ func TestMTCProofRoundTrip(t *testing.T) {
 
 	testCases := []testCase{
 		{"zero value", MTCProof{}},
-		{"extensions only", MTCProof{Extensions: []byte{9, 9, 9}}},
+		{"extensions only", MTCProof{Extensions: []byte{0x00, 0x01, 0x00, 0x01, 0xaa}}},
 		{"start and end at limit", MTCProof{Start: 1<<48 - 1, End: 1<<48 - 1}},
 		{"full", MTCProof{
-			Extensions: []byte{7},
+			Extensions: []byte{0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01, 0x07},
 			Start:      123,
 			End:        456,
 			InclusionProof: []tlog.Hash{
@@ -242,7 +242,7 @@ func TestMTCProofRoundTrip(t *testing.T) {
 				{7, 8, 9},
 			},
 			Signatures: []*Cosignature{
-				{CosignerID: []byte{0xAA}, Signature: []byte{0xBB, 0xCC}},
+				{CosignerID: []byte{0x2A}, Signature: []byte{0xBB, 0xCC}},
 				{CosignerID: []byte{0x01, 0x02}, Signature: []byte{0x03}},
 			},
 		}},
@@ -293,13 +293,20 @@ func TestUnmarshalMTCProofMalformed(t *testing.T) {
 		{"signature missing length", prefix + "0000" + "0002" + "01aa"},
 		{"signature length exceeds vector", prefix + "0000" + "0004" + "01aa0005"},
 		{"trailing bytes", prefix + "0000" + "0000" + "ff"},
-		// {0x01, 0x02} (2 bytes) precedes {0xAA} (1 byte): shorter IDs must
+		// {0x01, 0x02} (2 bytes) precedes {0x2A} (1 byte): shorter IDs must
 		// come first.
-		{"cosigner IDs not ordered by length", prefix + "0000" + "0009" + "0201020000" + "01aa0000"},
+		{"cosigner IDs not ordered by length", prefix + "0000" + "000009" + "0201020000" + "012a0000"},
 		// {0x02} precedes {0x01}: same-length IDs must be ordered
 		// lexicographically.
-		{"cosigner IDs not ordered lexicographically", prefix + "0000" + "0008" + "01020000" + "01010000"},
-		{"duplicate cosigner IDs", prefix + "0000" + "0008" + "01010000" + "01010000"},
+		{"cosigner IDs not ordered lexicographically", prefix + "0000" + "000008" + "01020000" + "01010000"},
+		{"duplicate cosigner IDs", prefix + "0000" + "000008" + "01010000" + "01010000"},
+		// Malformed, unsorted, and duplicate MTCLogEntryExtension lists (Section 5.2.1).
+		{"malformed extension TLV", "0003090909" + "000000000000" + "000000000000" + "0000" + "000000"},
+		{"unsorted extensions (0xF002 before 0xF001)", "000a" + "f0020001aa" + "f0010001bb" + "000000000000" + "000000000000" + "0000" + "000000"},
+		{"duplicate extensions (0xF001 twice)", "000a" + "f0010001aa" + "f0010001bb" + "000000000000" + "000000000000" + "0000" + "000000"},
+		// Non-minimal RELATIVE-OID (leading 0x80) and >32-byte TrustAnchorID cosigner_id.
+		{"non-minimal RELATIVE-OID cosigner_id (0x80 0x01)", prefix + "0000" + "000005" + "0280010000"},
+		{"oversized 33-byte cosigner_id", prefix + "0000" + "000024" + "21" + strings.Repeat("01", 33) + "0000"},
 	}
 
 	for _, tc := range testCases {
